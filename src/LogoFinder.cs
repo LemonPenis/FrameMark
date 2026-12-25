@@ -24,9 +24,39 @@ namespace FrameMark
             return result ?? BadgeDetector.Find(frames,token);
         }
 
+        public static LogoHit[] FindAll(Media media, MarkPattern[] examples, CancellationToken token)
+        {
+            return MatchAll(LogoScanner.Read(media,token),examples,token);
+        }
+
+        // Alternate templates and scales can match the same area. Suppress
+        // nested or overlapping detections without merging nearby icons.
+        internal static bool Overlap(LogoHit a, LogoHit b)
+        {
+            double w=Math.Min(a.X+a.W,b.X+b.W)-Math.Max(a.X,b.X);
+            double h=Math.Min(a.Y+a.H,b.Y+b.H)-Math.Max(a.Y,b.Y);
+            return w>0 && h>0 && w*h >= .35*Math.Min(a.W*a.H,b.W*b.H);
+        }
+
         public static LogoHit Match(List<ScanFrame> frames, MarkPattern[] examples, CancellationToken token)
         {
-            if (frames.Count == 0) return null;
+            var hits = Templates(frames,examples,token);
+            return hits.Length == 0 ? null : hits[0];
+        }
+
+        public static LogoHit[] MatchAll(List<ScanFrame> frames, MarkPattern[] examples, CancellationToken token)
+        {
+            var matches = Templates(frames,examples,token);
+            // Once a known pattern is located, don't let unrelated payment
+            // buttons or game controls compete with those explicit matches.
+            return matches.Length>0 ? matches : BadgeDetector.FindAll(frames,token);
+        }
+
+        static LogoHit[] Templates(List<ScanFrame> frames, MarkPattern[] examples, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var results=new List<LogoHit>(3);
+            if (frames == null || frames.Count == 0) return results.ToArray();
             // Skip blank fades or slates before choosing the frame for full-frame matching.
             ScanFrame candidate = null;
             foreach (var frame in frames)
@@ -41,20 +71,25 @@ namespace FrameMark
                 }
                 if (high-low>=42) { candidate=frame; break; }
             }
-            if (candidate == null) return null;
+            if (candidate == null) return results.ToArray();
             var first = new MarkMatcher(candidate);
+            // Prefer the user's examples for overlapping detections, but keep
+            // searching for known badges elsewhere in the same frame.
             foreach (var group in new[] { examples, Known })
             {
                 if (group == null) continue;
-                LogoHit best = null;
+                var candidates=new List<LogoHit>();
                 foreach (var pattern in group)
+                    candidates.AddRange(first.MatchAll(pattern,token));
+                candidates.Sort((a,b)=>b.Score.CompareTo(a.Score));
+                foreach (var hit in candidates)
                 {
-                    var hit = first.Match(pattern,token);
-                    if (hit != null && (best == null || hit.Score > best.Score)) best=hit;
+                    if (results.Exists(previous=>Overlap(previous,hit))) continue;
+                    results.Add(hit);
+                    if (results.Count == 3) return results.ToArray();
                 }
-                if (best != null) return best;
             }
-            return null;
+            return results.ToArray();
         }
     }
 }

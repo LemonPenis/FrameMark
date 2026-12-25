@@ -69,12 +69,12 @@ namespace FrameMark
             int w = Math.Max(1, (int)Math.Round(width * zoom));
             int h = Math.Max(1, (int)Math.Round(height * zoom));
             string scale = "scale=" + w + ":" + h + ",setsar=1,format=rgba";
-            var placement = LogoGeometry.For(job);
-            if (placement == null) filters.Add("[scene]"+scale+"[preview]");
+            var placements = Array.FindAll(LogoGeometry.All(job), p => p != null);
+            if (placements.Length == 0) filters.Add("[scene]"+scale+"[preview]");
             else
             {
                 filters.Add("[scene]trim=end_frame=1,setpts=PTS-STARTPTS,split[raw][base]");
-                string branded = AddLogo(filters,job,1,placement);
+                string branded = AddLogos(filters,job,1,placements);
                 filters.Add("[raw]"+scale+"[unmarked]");
                 filters.Add(branded+scale+"[composite]");
                 filters.Add("[unmarked][composite]hstack=inputs=2[preview]");
@@ -85,7 +85,7 @@ namespace FrameMark
                 var args = new List<string>();
                 if (seek > 0) args.AddRange(new[] { "-ss", Seconds(seek) });
                 Input(args, media);
-                if (placement != null) Input(args,job.Logo);
+                if (placements.Length != 0) Input(args,job.Logo);
                 args.AddRange(new[] {
                     "-filter_complex_threads", "4", "-filter_complex", string.Join(";", filters),
                     "-map", "[preview]", "-frames:v", "1", "-c:v", "png", "-compression_level", "1", "-f", "image2pipe", "pipe:1"
@@ -142,17 +142,33 @@ namespace FrameMark
             int rim=Math.Max(2,(int)Math.Round(Math.Min(p.TargetW,p.TargetH)*.025));
             int x=p.TargetX-p.BlurX-rim, y=p.TargetY-p.BlurY-rim;
             int w=p.TargetW+rim*2,h=p.TargetH+rim*2;
-            // Interpolate surrounding colours before softening. At a screen
-            // edge there may be no clean neighbours on one or more sides.
-            if (x<2 || y<2 || x+w+2>p.BlurW || y+h+2>p.BlurH) return "";
-            return ",format=yuv444p,delogo=x="+x+":y="+y+":w="+w+":h="+h;
+            // At the edge of the frame the old icon itself would tint a plain
+            // blur. Mirror the local patch across the missing sides, interpolate
+            // the icon and its reflection together, then crop back to the ROI.
+            int W=p.BlurW,H=p.BlurH;
+            int left=x<2 ? x+w+2 : 0, right=x+w+2>W ? W-x+2 : 0;
+            int top=y<2 ? y+h+2 : 0, bottom=y+h+2>H ? H-y+2 : 0;
+            if (left+right>W || top+bottom>H || left<0 || right<0 || top<0 || bottom<0) return "";
+            string extend="", trim="";
+            if (left+right+top+bottom>0)
+            {
+                if ((long)(W+left+right)*(H+top+bottom)>4000000) return "";
+                extend=",pad="+(W+left+right)+":"+(H+top+bottom)+":"+left+":"+top+
+                    ",fillborders=left="+left+":right="+right+":top="+top+":bottom="+bottom+":mode=mirror";
+                trim=",crop="+W+":"+H+":"+left+":"+top+":exact=1";
+                if (left>0) { w=2*(left-2); x=2; }
+                if (right>0) w=2*(right-2);
+                if (top>0) { h=2*(top-2); y=2; }
+                if (bottom>0) h=2*(bottom-2);
+            }
+            if (x<2 || y<2 || w<4 || h<4 || x+w+2>W+left+right || y+h+2>H+top+bottom) return "";
+            return ",format=yuv444p"+extend+",delogo=x="+x+":y="+y+":w="+w+":h="+h+trim;
         }
 
-        private static string BlurRegion(List<string> filters, LogoPlacement placement, bool image)
+        private static string BlurRegion(List<string> filters, LogoPlacement placement, bool image, string background, int slot)
         {
             int x = placement.BlurX, y = placement.BlurY;
             int w = placement.BlurW, h = placement.BlurH;
-            if (w <= 0 || h <= 0) return "[base]";
             int size = Math.Min(placement.W, placement.H);
             int left = Math.Max(0, placement.X - x), top = Math.Max(0, placement.Y - y);
             int fromX = Math.Max(0, x - placement.X), fromY = Math.Max(0, y - placement.Y);
@@ -161,57 +177,80 @@ namespace FrameMark
             // Only the single logo frame enters this chain. Threshold its alpha, widen
             // the silhouette to close small holes, then feather the edge back to zero.
             // The local crop limits work; its corners never define the visible effect.
-            filters.Add("[silhouette]pad=" + paddedW + ":" + paddedH + ":" + left + ":" + top +
+            filters.Add("[silhouette" + slot + "]pad=" + paddedW + ":" + paddedH + ":" + left + ":" + top +
                 ":color=black@0,crop=" + w + ":" + h + ":" + fromX + ":" + fromY + ":exact=1,alphaextract" +
                 ",lut='if(gte(val,16),255,0)'" + Gaussian(Math.Max(0.4, size * placement.Spread), 4) +
                 ",lut='clip((val-5)*10,0,255)'" + CoreMask(placement) + Gaussian(Math.Max(0.3, Math.Min(size,placement.TargetW==0 ? size : Math.Min(placement.TargetW,placement.TargetH)) * .027), 3) +
-                ",lut='clip((val-1)*255/" + (placement.TargetW==0 || placement.SoftCorners ? "253" : "230") + ",0,255)'[feather]");
-            string crop = "[piece]crop=" + w + ":" + h + ":" + x + ":" + y + ":exact=1";
+                ",lut='clip((val-1)*255/" + (placement.TargetW==0 || placement.SoftCorners ? "253" : "230") + ",0,255)'[feather" + slot + "]");
+            string crop = "[piece" + slot + "]crop=" + w + ":" + h + ":" + x + ":" + y + ":exact=1";
             string repair = Repair(placement);
             string blur = Gaussian(Math.Max(1, Math.Min(40, size * (repair=="" ? .16 : .055))), 2);
+            string blurred = "[blurred" + slot + "]";
+            string split = "[clean" + slot + "][piece" + slot + "]";
+            string alpha = "[soft" + slot + "][feather" + slot + "]alphamerge,format=";
+            string overlay = "[patch" + slot + "]overlay=" + x + ":" + y + ":format=";
             if (image)
             {
                 // Blur premultiplied colors so a transparent pixel does not cause dark fringes.
                 // Blend RGB with the feather mask before restoring the source's exact alpha.
-                filters.Add("[base]split=3[clean][piece][mask]");
-                filters.Add("[mask]alphaextract[opacity]");
-                filters.Add("[clean]format=rgb24[original]");
+                filters.Add(background + "split=3" + split + "[mask" + slot + "]");
+                filters.Add("[mask" + slot + "]alphaextract[opacity" + slot + "]");
+                filters.Add("[clean" + slot + "]format=rgb24[original" + slot + "]");
                 filters.Add(crop + (repair == "" ? ",format=gbrap,premultiply=inplace=1" + blur +
-                    ",unpremultiply=inplace=1" : repair + blur) + ",format=rgb24[soft]");
-                filters.Add("[soft][feather]alphamerge,format=rgba[patch]");
-                filters.Add("[original][patch]overlay=" + x + ":" + y + ":format=rgb,format=rgb24[colors]");
-                filters.Add("[colors][opacity]alphamerge,format=rgba[blurred]");
+                    ",unpremultiply=inplace=1" : repair + blur) + ",format=rgb24[soft" + slot + "]");
+                filters.Add(alpha + "rgba[patch" + slot + "]");
+                filters.Add("[original" + slot + "]" + overlay + "rgb,format=rgb24[colors" + slot + "]");
+                filters.Add("[colors" + slot + "][opacity" + slot + "]alphamerge,format=rgba" + blurred);
             }
             else
             {
-                filters.Add("[base]split[clean][piece]");
-                filters.Add(crop + repair + blur + "[soft]");
-                filters.Add("[soft][feather]alphamerge,format=yuva420p[patch]");
-                filters.Add("[clean][patch]overlay=" + x + ":" + y + ":format=yuv420[blurred]");
+                filters.Add(background + "split" + split);
+                filters.Add(crop + repair + blur + "[soft" + slot + "]");
+                filters.Add(alpha + "yuva420p[patch" + slot + "]");
+                filters.Add("[clean" + slot + "]" + overlay + "yuv420" + blurred);
             }
-            return "[blurred]";
+            return blurred;
         }
 
-        private static string AddLogo(List<string> filters, RenderJob job, int index, LogoPlacement placement)
+        private static string AddLogos(List<string> filters, RenderJob job, int index, LogoPlacement[] placements)
         {
-            if (placement == null) return "[base]";
+            string scene = "[base]";
+            if (placements.Length == 0) return scene;
             bool image = job.Source.IsImage;
-            int x = placement.X, y = placement.Y;
             var ink = job.Logo.Ink;
             string crop = ink == null ? "" : ",crop=" + ink.W + ":" + ink.H + ":" + ink.X + ":" + ink.Y + ":exact=1";
-            // Scale the complete ink rectangle before clipping. A partially visible mark
-            // keeps its size and aspect when dragged across an edge.
-            bool feather = placement.BlurW > 0 && placement.BlurH > 0;
+            // Decode, trim and premultiply once. Each branch scales the full
+            // artwork before clipping, so an edge drag never changes its size.
+            string branches = placements.Length == 1 ? "" : ",split=" + placements.Length;
+            for (int i = 0; i < placements.Length; i++) branches += "[ink" + i + "]";
             filters.Add(Video(index, job.Logo) + "trim=end_frame=1,setpts=PTS-STARTPTS,format=rgba" + crop +
-                ",format=gbrap,premultiply=inplace=1,scale=" + placement.W + ":" + placement.H +
-                ":flags=lanczos,setsar=1,format=gbrap,unpremultiply=inplace=1,format=rgba" +
-                (feather ? ",split[silhouette][mark]" : "[mark]"));
-            string baseVideo = BlurRegion(filters, placement, image);
-            string align = image ? "" : AlignVideo(ref x, ref y);
-            if (align.Length > 0) filters.Add("[mark]" + align + "[aligned]");
-            filters.Add(baseVideo + (align.Length > 0 ? "[aligned]" : "[mark]") + "overlay=" + x + ":" + y +
-                ":format=" + (image ? "rgb" : "yuv420") + "[marked]");
-            return "[marked]";
+                ",format=gbrap,premultiply=inplace=1" + branches);
+            // Complete every background repair before compositing any sharp
+            // foreground. Nearby masks must not blur a neighbouring new mark.
+            for (int i = 0; i < placements.Length; i++)
+            {
+                var p = placements[i];
+                bool feather = p.BlurW > 0 && p.BlurH > 0;
+                filters.Add("[ink" + i + "]scale=" + p.W + ":" + p.H +
+                    ":flags=lanczos,setsar=1,format=gbrap,unpremultiply=inplace=1,format=rgba" +
+                    (feather ? ",split[silhouette" + i + "]" : "") + "[mark" + i + "]");
+                if (feather) scene = BlurRegion(filters,p,image,scene,i);
+            }
+            for (int i = 0; i < placements.Length; i++)
+            {
+                int x = placements[i].X, y = placements[i].Y;
+                string mark = "[mark" + i + "]";
+                string align = image ? "" : AlignVideo(ref x, ref y);
+                if (align.Length > 0)
+                {
+                    filters.Add(mark + align + "[aligned" + i + "]");
+                    mark = "[aligned" + i + "]";
+                }
+                string next = "[marked" + i + "]";
+                filters.Add(scene + mark + "overlay=" + x + ":" + y + ":format=" + (image ? "rgb" : "yuv420") + next);
+                scene = next;
+            }
+            return scene;
         }
 
         private static long Frames(double duration)
@@ -253,14 +292,14 @@ namespace FrameMark
                 args.AddRange(new[] { "-t", Seconds(job.KeepSeconds) });
             Input(args, source);
             if (tail != null) Input(args, tail);
-            var placement = job.Logo == null ? null : LogoGeometry.For(job);
-            if (placement != null) Input(args, job.Logo);
+            var placements = Array.FindAll(LogoGeometry.All(job), p => p != null);
+            if (placements.Length != 0) Input(args, job.Logo);
 
             int w = source.IsImage ? source.Width : job.Width;
             int h = source.IsImage ? source.Height : job.Height;
             if (source.IsImage) filters.Add(Video(0, source) + "format=rgba[base]");
             else Segment(filters, source, 0, "base", w, h, frames, audio);
-            string video = AddLogo(filters, job, tail == null ? 1 : 2, placement);
+            string video = AddLogos(filters, job, tail == null ? 1 : 2, placements);
             string sound = audio ? "[baseAudio]" : "";
             if (tail != null)
             {

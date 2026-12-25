@@ -61,6 +61,49 @@ namespace FrameMark
 
         public static LogoHit Find(List<ScanFrame> frames, CancellationToken token)
         {
+            return Detect(frames,token,null,null);
+        }
+
+        // With no template, similar confidence alone is not enough to add
+        // another overlay. Require a matching patch in another corner or two
+        // stable badges isolated from a moving background.
+        static bool Similar(ScanFrame frame, LogoHit a, LogoHit b)
+        {
+            double ratio = (a.W*b.H)/(a.H*b.W);
+            if (ratio < .85 || ratio > 1.18 || LogoFinder.Overlap(a,b)) return false;
+            if (Math.Abs(a.X-b.X)<.42 && Math.Abs(a.Y-b.Y)<.42) return false;
+            int difference=0;
+            for (int y=0;y<8;y++)
+            for (int x=0;x<12;x++)
+            {
+                double u=(x+.5)/12, v=(y+.5)/8;
+                int ia=(int)((a.X+a.W*u)*frame.Width)+(int)((a.Y+a.H*v)*frame.Height)*frame.Width;
+                int ib=(int)((b.X+b.W*u)*frame.Width)+(int)((b.Y+b.H*v)*frame.Height)*frame.Width;
+                difference+=Delta(frame.Rgb,ia*3,ib*3);
+            }
+            return difference <= 12*8*3*15;
+        }
+
+        internal static LogoHit[] FindAll(List<ScanFrame> frames, CancellationToken token)
+        {
+            var corners = new List<LogoHit>();
+            var stationary = new List<LogoHit>();
+            var single = Detect(frames,token,corners,stationary);
+            var hits = new List<LogoHit>();
+            if (single!=null) hits.Add(single);
+            corners.Sort((a,b)=>b.Score.CompareTo(a.Score));
+            foreach (var hit in corners)
+            {
+                if (hits.Exists(prev=>LogoFinder.Overlap(prev,hit))) continue;
+                if (!stationary.Contains(hit) && !corners.Exists(other=>Similar(frames[0],hit,other))) continue;
+                hits.Add(hit);
+                if (hits.Count==3) break;
+            }
+            return hits.ToArray();
+        }
+
+        static LogoHit Detect(List<ScanFrame> frames, CancellationToken token, List<LogoHit> corners, List<LogoHit> stationary)
+        {
             token.ThrowIfCancellationRequested();
             if (frames == null || frames.Count == 0) return null;
             int w = frames[0].Width, h = frames[0].Height;
@@ -192,6 +235,12 @@ namespace FrameMark
                         X = (double)left/w, Y = (double)top/h, W = (double)(right-left)/w, H = (double)(bottom-top)/h,
                         Score = score, Method = frames.Count > 1 ? "多帧定位" : "图像定位"
                     };
+                    if (corners!=null)
+                    {
+                        corners.Add(hit);
+                        if (cue==Cue.Motion && stable-nearby>=.38 && edges>=.14 && score>=.84)
+                            stationary.Add(hit);
+                    }
                     if (best != null && (best.X+best.W < hit.X || hit.X+hit.W < best.X ||
                         best.Y+best.H < hit.Y || hit.Y+hit.H < best.Y))
                         competingScore = Math.Max(competingScore,Math.Min(best.Score,score));

@@ -29,10 +29,22 @@ namespace FrameMark
                 H = (int)Math.Ceiling(b * (double)height/h) - top };
         }
 
+        // Preserve the slot indices in the editor even if one logo has been
+        // dragged completely outside the canvas.
+        public static LogoPlacement[] All(RenderJob job)
+        {
+            if (job.Boxes == null) return new[] { For(job) };
+            return Array.ConvertAll(job.Boxes, box => Place(job,box));
+        }
+
         public static LogoPlacement For(RenderJob job)
         {
-            if (job.Logo == null) return null;
-            var box = job.Box ?? new LogoBox();
+            return Place(job,job.Box ?? new LogoBox());
+        }
+
+        private static LogoPlacement Place(RenderJob job, LogoBox box)
+        {
+            if (job.Logo == null || box == null) return null;
             var ink = job.Logo.Ink;
             int iw = ink == null ? job.Logo.Width : ink.W, ih = ink == null ? job.Logo.Height : ink.H;
             int width = job.Source.IsImage ? job.Source.Width : job.Width;
@@ -46,8 +58,8 @@ namespace FrameMark
             // Limit pathological panoramic imports without changing the aspect ratio.
             scale = Math.Min(scale, 2.0 * Math.Max(width,height) / Math.Max(iw,ih));
             int w = Math.Max(1,(int)Math.Round(iw*scale)), h = Math.Max(1,(int)Math.Round(ih*scale));
-            int x = (int)Math.Round(box.X*width + (bw-w)/2);
-            int y = (int)Math.Round(box.Y*height + (bh-h)/2);
+            int x = (int)Math.Round((box.X+box.OffsetX)*width + (bw-w)/2);
+            int y = (int)Math.Round((box.Y+box.OffsetY)*height + (bh-h)/2);
             if (box.Auto)
             {
                 // Allow slight edge bleed, but keep lettering visible when a wide

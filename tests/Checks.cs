@@ -25,6 +25,12 @@ namespace FrameMark
                 var root = Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tests")).FullName;
                 var editor = new Editor();
                 Console.WriteLine("WPF loaded");
+                if (args.Length>=4 && args[0]=="--multi")
+                {
+                    editor.MultiExamples(args[1],args[2],args.Skip(3).ToArray());
+                    app.Shutdown();
+                    return 0;
+                }
                 if (args.Length > 1 && args[0] == "--review")
                 {
                     editor.ReviewExample(args.Skip(1).ToArray());
@@ -51,10 +57,12 @@ namespace FrameMark
                     Console.WriteLine("Probe passed");
                     ScannerChecks.Run(root);
                     BadgeChecks.Run(root);
+                    MultiFindChecks.Run(root);
                     Console.WriteLine("Logo detection passed");
                     TailChecks.Run(root);
                     Console.WriteLine("Tail detection passed");
                     RenderChecks.Run(root);
+                    MultiRenderChecks.Run(root);
                     Console.WriteLine("Renderer passed");
                     FormatChecks.Run(root);
                     SuffixChecks.Run(root);
@@ -142,6 +150,7 @@ namespace FrameMark
             Assert(logo.Ink != null && logo.Ink.W == 40 && logo.Ink.H == 20, "Trim logo alpha");
             Assert(items.All(it=>it.Analyzed && !it.ScanError), "Scan all logos on import");
             CheckFallback();
+            CheckMarkControls();
             Assert(img.Plan(logo,tails).Tail == null && img.W == 301 && img.H == 213, "Image geometry");
             seek.Value = 4.5;
             Pump(() => preview == null);

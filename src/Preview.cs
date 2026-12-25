@@ -18,6 +18,7 @@ namespace FrameMark
         readonly Rectangle[] handles = new Rectangle[4];
         bool hidden, drawing, selectingItem, beforeManual;
         RenderJob lastPreview;
+        LogoPlacement[] displayMarks;
         double lastCursor;
         Point down;
         LogoBox before;
@@ -30,6 +31,7 @@ namespace FrameMark
         }
         void WirePreview()
         {
+            WireMarks();
             var overlay = UI<Canvas>("Overlay");
             for (int k = 0; k < 4; k++)
             {
@@ -39,8 +41,8 @@ namespace FrameMark
             }
             UI<Grid>("Viewport").SizeChanged += delegate { Resize(); };
             UI<Canvas>("Timeline").SizeChanged += delegate { Marker(); };
-            Bind("Compare", delegate { hidden = !hidden; drawing = false; PaintBox(); });
-            Bind("Draw", delegate { hidden = false; drawing = !drawing; PaintBox(); });
+            Bind("Compare", delegate { hidden = !hidden; adding = drawing = false; PaintBox(); });
+            Bind("Draw", delegate { drawing = adding || !drawing; adding = false; hidden = drawing; surface.Focus(); PaintBox(); });
             Bind("Format", ChooseShape);
             Bind("SetCut", delegate { SetKeep(seek.Value); });
             Bind("Keep", delegate { if (Current != null) SetKeep(Current.Source.Duration); });
@@ -58,10 +60,7 @@ namespace FrameMark
             surface.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs ev) {
                 if (Current == null || exporting) return;
                 surface.Focus();
-                down = ev.GetPosition(surface);
-                drag = Hit(down);
-                before = Box.Copy();
-                beforeManual = Current.ManualBox;
+                StartDrag(ev.GetPosition(surface));
                 surface.CaptureMouse();
                 ev.Handled = true;
             };
@@ -76,33 +75,29 @@ namespace FrameMark
             };
             surface.MouseLeftButtonUp += delegate {
                 if (drag < 0) return;
-                drag = -1;
+                bool done = inserted!=null || (!adding && !hidden);
                 surface.ReleaseMouseCapture();
-                drawing = false;
+                FinishDrag();
+                if (done) drawing=adding=false;
                 PaintBox();
             };
-            surface.LostMouseCapture += delegate { drag = -1; };
+            surface.LostMouseCapture += delegate { if (inserted!=null) adding=drawing=false; FinishDrag(); };
             surface.KeyDown += delegate(object sender, KeyEventArgs e) {
                 if (Current == null || exporting) return;
                 int amount = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
+                if (e.Key==Key.Left || e.Key==Key.Right || e.Key==Key.Up || e.Key==Key.Down)
+                {
+                    if (drag>=0 || adding || drawing) return;
+                    PreserveEdgeOffset();
+                }
                 switch (e.Key)
                 {
                     case Key.Up: Box.Y -= (double)amount / Current.H; break;
                     case Key.Down: Box.Y += (double)amount / Current.H; break;
                     case Key.Left: Box.X -= (double)amount / Current.W; break;
                     case Key.Right: Box.X += (double)amount / Current.W; break;
-                    case Key.Escape:
-                        if (drag >= 0)
-                        {
-                            Current.Box = before;
-                            Current.ManualBox = beforeManual;
-                            if (!beforeManual) ResolveBox(Current);
-                            Current.Changed();
-                        }
-                        drawing = false; surface.ReleaseMouseCapture();
-                        PaintBox();
-                        e.Handled = true;
-                        return;
+                    case Key.Escape: CancelMarkEdit(); e.Handled=true; return;
+                    case Key.Delete: RemoveSelected(); e.Handled=true; return;
                     default: return;
                 }
                 EditBox();
@@ -114,8 +109,9 @@ namespace FrameMark
         {
             CancelPreview();
             if (surface.IsMouseCaptured) surface.ReleaseMouseCapture();
-            hidden = drawing = false;
+            hidden = drawing = adding = false;
             var it = Current;
+            MarkTools(it);
             bool valid = it != null;
             bool video = valid && !it.Picture;
             Show("Empty", !valid);
@@ -192,10 +188,16 @@ namespace FrameMark
             if (prev == null || cursor != lastCursor || prev.Source != job.Source || prev.Logo != job.Logo ||
                 prev.Width != job.Width || prev.Height != job.Height) return false;
             if (job.Logo == null) return true;
-            var a = prev.Box;
-            var b = job.Box;
-            return a.X == b.X && a.Y == b.Y && a.W == b.W && a.H == b.H &&
-                   a.Blur == b.Blur && a.Auto == b.Auto && a.Cover == b.Cover;
+            if (prev.Boxes.Length!=job.Boxes.Length) return false;
+            for (int k=0;k<job.Boxes.Length;k++)
+            {
+                var a=prev.Boxes[k];
+                var b=job.Boxes[k];
+                if (a.X!=b.X || a.Y!=b.Y || a.W!=b.W || a.H!=b.H ||
+                    a.Blur!=b.Blur || a.Auto!=b.Auto || a.Cover!=b.Cover ||
+                    a.OffsetX!=b.OffsetX || a.OffsetY!=b.OffsetY) return false;
+            }
+            return true;
         }
 
         async void Fetch(RenderJob job, double cursor, bool paired)
@@ -249,7 +251,7 @@ namespace FrameMark
             Show("Frame", !composite);
             Show("Brand", !hidden && hasMark);
             Show("Composite", composite);
-            Show("Mark", !composite);
+            Show("QuickMarks", !composite);
         }
 
         void Resize()
@@ -267,24 +269,29 @@ namespace FrameMark
         void PaintBox()
         {
             var it = Current;
-            Show("ManualActions", it != null && it.ManualBox);
+            MarkTools(it);
+            Show("ManualActions", it != null && it.ManualBox && !drawing);
             if (it == null) return;
             LogoBox b = it.Box;
             Label("CompareText").Text = hidden ? "显示标识" : "隐藏标识";
             Btn("Draw").Foreground = Ink(drawing ? "Mint" : "Body");
-            Btn("Draw").Content = drawing ? "取消框选" : "框选旧标";
-            Label("Position").Text = it.ManualBox ? "手动位置  ·  可拖出画面边缘" :
+            Btn("Draw").Content = drawing && !adding ? "取消框选" : "框选旧标";
+            Label("Position").Text = adding ? "拖框圈住另一个旧标  ·  Esc 取消" :
+                drawing && hidden ? "拖框重选当前位置  ·  Esc 取消" : it.ManualBox ? "手动位置  ·  可拖出画面边缘" :
                 it.Found != null ? "已定位  ·  " + it.Found.Method + "  ·  自动覆盖" :
                 it.ScanError ? "识别失败  ·  使用默认位置" : it.Analyzed ? "未识别到旧标  ·  使用默认位置" : "等待识别旧标";
             Field("BW").Text = (b.W * 100).ToString("0.##", CultureInfo.InvariantCulture);
             Field("BH").Text = (b.H * 100).ToString("0.##", CultureInfo.InvariantCulture);
             var job = it.Plan(logo,tails);
-            LogoPlacement mark = LogoGeometry.For(job);
-            if (!exporting && !closing && !SamePreview(job,it.Cursor)) Fetch(job,it.Cursor,mark != null);
+            var marks=displayMarks=LogoGeometry.All(job);
+            var mark=marks[it.ActiveMark];
+            bool any=marks.Any(p=>p!=null);
+            if (!exporting && !closing && !SamePreview(job,it.Cursor)) Fetch(job,it.Cursor,any);
             Label("BoxTip").Text = logo == null ? "选择 Logo 后可预览替换效果" : mark == null ? "Logo 已移出画面，请重新调整" :
                 "标识 " + mark.W + " × " + mark.H + " px  ·  " + (b.Blur ? (b.Cover ? "柔和遮蔽" : "轮廓羽化") : "保留原背景");
             Show("Overlay", !hidden);
-            DisplayLayers(mark != null);
+            Show("Locations", !hidden);
+            DisplayLayers(any);
             if (hidden || double.IsNaN(surface.Width) || surface.Width < 1) return;
             var overlay = UI<Canvas>("Overlay");
             Canvas.SetLeft(overlay, b.X * surface.Width);
@@ -293,7 +300,7 @@ namespace FrameMark
             var outline = UI<Rectangle>("Outline");
             outline.Width = w;
             outline.Height = h;
-            if (mark != null) DrawBrand(mark,it);
+            DrawLocations(it,marks);
             for (int k = 0; k < 4; k++)
             {
                 Canvas.SetLeft(handles[k], k % 2 == 0 ? -4 : w - 4);
@@ -301,9 +308,8 @@ namespace FrameMark
             }
         }
 
-        void DrawBrand(LogoPlacement p, Item it)
+        void DrawBrand(LogoPlacement p, Item it, Image image)
         {
-            var image = UI<Image>("Mark");
             double sx=surface.Width/it.W, sy=surface.Height/it.H;
             Canvas.SetLeft(image,p.X*sx);
             Canvas.SetTop(image,p.Y*sy);
@@ -313,7 +319,13 @@ namespace FrameMark
         int Hit(Point p)
         {
             if (drawing || hidden) return 5;
-            var b = Box;
+            int index=TargetAt(p);
+            int hit=HitBox(p,Current.Marks[index].Box);
+            return hit==5 && OnArtwork(index,p) ? 4 : hit;
+        }
+
+        int HitBox(Point p, LogoBox b)
+        {
             double x = p.X - b.X * surface.Width, y = p.Y - b.Y * surface.Height;
             double w = b.W * surface.Width, h = b.H * surface.Height;
             int corner = (x < w/2 ? 0 : 1) + (y < h/2 ? 0 : 2);
@@ -323,12 +335,14 @@ namespace FrameMark
         }
         void MoveBox(Point p)
         {
-            if (p == down && !Current.ManualBox) return;
+            if (p==down && inserted==null && before!=null && Box.X==before.X && Box.Y==before.Y &&
+                Box.W==before.W && Box.H==before.H) return;
             double x = p.X / surface.Width, y = p.Y / surface.Height;
             double anchorX = down.X / surface.Width, anchorY = down.Y / surface.Height;
             var b = Box;
             if (drag == 4)
             {
+                PreserveEdgeOffset();
                 b.X = before.X + x - anchorX; b.Y = before.Y + y - anchorY;
             }
             else
@@ -339,7 +353,15 @@ namespace FrameMark
                     anchorY = before.Y + (drag < 2 ? before.H : 0);
                 }
                 else if (Math.Abs(p.X-down.X) < 3 || Math.Abs(p.Y-down.Y) < 3) return;
-                if (drag==5) b.Cover=true;
+                if (drag==5 && adding && inserted==null)
+                {
+                    if (Current.Marks.Count>=Item.MarkLimit) return;
+                    inserted=new LogoTarget { Manual=true, Box=new LogoBox { Blur=Box.Blur } };
+                    Current.Marks.Add(inserted);
+                    Current.ActiveMark=Current.Marks.Count-1;
+                    b=Box;
+                }
+                if (drag==5) { b.Cover=true; b.OffsetX=b.OffsetY=0; }
                 b.X = Math.Min(anchorX,x); b.W = Math.Abs(x-anchorX);
                 b.Y = Math.Min(anchorY,y); b.H = Math.Abs(y-anchorY);
             }

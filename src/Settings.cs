@@ -35,15 +35,18 @@ namespace FrameMark
             Bind("RemoveLogo", delegate { logo = null; UI<Image>("LogoIcon").Source = UI<Image>("Mark").Source = null; AssetsChanged(); });
             Bind("ResetBox", delegate {
                 if (Current == null) return;
-                Current.ManualBox = false;
-                ResolveBox(Current);
-                hidden = false;
+                MergeDetections(Current,true);
+                hidden = drawing = adding = false;
                 PaintBox();
             });
             Check("BlurCheck").Click += delegate {
                 bool enabled = Check("BlurCheck").IsChecked == true;
                 foreach (var b in defaults) b.Blur = enabled;
-                foreach (var it in items.Where(i=>i.Valid)) { it.Box.Blur = enabled; it.Edit(); }
+                foreach (var it in items.Where(i=>i.Valid))
+                {
+                    foreach (var mark in it.Marks) mark.Box.Blur = enabled;
+                    it.Edit();
+                }
                 hidden = false; PaintBox();
             };
             Bind("Rescan", RecheckLogos);
@@ -340,7 +343,7 @@ namespace FrameMark
                 b.Y = bottom ? .96 - b.H : .04;
                 Layout.Constrain(b);
             }
-            foreach (var it in items.Where(i => i.Valid && !i.ManualBox && i.Found == null)) ResolveBox(it);
+            foreach (var it in items.Where(i => i.Valid && i.UseDefault)) ResolveBox(it);
             PaintBox();
             Say("默认位置已更新，保留已定位和手调的素材");
         }
@@ -353,7 +356,7 @@ namespace FrameMark
             int count = 0;
             HighlightCorner(-1);
             for (int k = 0; k < defaults.Length; k++) if (all || k == (int)current.Kind) defaults[k] = box.Copy();
-            foreach (var it in items.Where(i => i.Valid && i.Found == null && !i.ManualBox && (all || i.Kind == current.Kind)))
+            foreach (var it in items.Where(i => i.Valid && i.UseDefault && (all || i.Kind == current.Kind)))
             {
                 it.Box = box.Copy();
                 it.Edit();

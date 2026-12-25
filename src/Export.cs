@@ -30,7 +30,7 @@ namespace FrameMark
             }
             var videos = selected.Where(i => !i.Picture).ToArray();
             var warnings = new List<string>();
-            if (selected.Any(i=>!i.ManualBox && (!i.Analyzed || i.ScanError))) warnings.Add("部分素材未完成旧标识别，将按当前预览位置导出。");
+            if (selected.Any(i=>i.Marks.Any(m=>!m.Manual) && (!i.Analyzed || i.ScanError))) warnings.Add("部分素材未完成旧标识别，将按当前预览位置导出。");
             int review = videos.Count(i => i.Review);
             int uncheckedCount = videos.Count(i => i.Detection == null && !i.ManualKeep.HasValue && i.Mode == TrimMode.Auto);
             var missing = videos.Where(i => !i.HasTail).Select(i => Layout.Names[(int)i.Kind]).Distinct().ToArray();

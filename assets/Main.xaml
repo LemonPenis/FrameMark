@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="映标  ·  FrameMark 1.3.1" Width="1360" Height="862" MinWidth="1030" MinHeight="659"
+        Title="映标  ·  FrameMark 1.4" Width="1360" Height="862" MinWidth="1030" MinHeight="659"
         WindowStartupLocation="CenterScreen" Background="#101318" Foreground="#F3F6FA"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display" AllowDrop="True">
@@ -244,7 +244,7 @@
     <Grid.RowDefinitions><RowDefinition Height="51"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="17,0">
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
-      <Button x:Name="Draw" Content="框选旧标" Style="{StaticResource Ghost}" ToolTip="在画面上拖出矩形，圈住需要覆盖的旧 Logo"/>
+      <Button x:Name="Draw" Content="框选旧标" Style="{StaticResource Ghost}" ToolTip="重新框选当前编号的旧标。保留它并添加另一个位置，请点右侧「＋ 补框」。"/>
       <Button x:Name="Learn" Style="{StaticResource Ghost}" ToolTip="框选一个未识别的旧标后，点击这里匹配本批次中的同款 Logo"/>
       <Button x:Name="Compare" Style="{StaticResource Ghost}" ToolTip="暂时隐藏 Logo 和遮蔽效果，查看原画面" Margin="5,0,0,0">
        <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7B3;" Margin="0,0,6,0"/><TextBlock x:Name="CompareText" Text="隐藏标识"/></StackPanel>
@@ -281,8 +281,11 @@
         <Image x:Name="Frame" Stretch="Fill" IsHitTestVisible="False" RenderOptions.BitmapScalingMode="HighQuality"/>
         <Canvas x:Name="Brand" IsHitTestVisible="False">
          <Image x:Name="Composite" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
-         <Image x:Name="Mark" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+         <Canvas x:Name="QuickMarks">
+          <Image x:Name="Mark" Stretch="Fill" RenderOptions.BitmapScalingMode="HighQuality"/>
+         </Canvas>
         </Canvas>
+        <Canvas x:Name="Locations" IsHitTestVisible="False"/>
         <Canvas x:Name="Overlay" IsHitTestVisible="False">
          <Rectangle x:Name="Outline" Stroke="#65FFDA" StrokeThickness="1.5" StrokeDashArray="4 2"/>
         </Canvas>
@@ -333,7 +336,7 @@
     <ScrollViewer x:Name="Settings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
      <StackPanel Margin="18,14,17,10">
       <DockPanel Margin="0,0,0,9">
-       <Button x:Name="ResetBox" Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="恢复自动"/>
+       <Button x:Name="ResetBox" Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="恢复自动" ToolTip="恢复当前素材的全部自动识别位置，撤销补框、移除和手调"/>
        <TextBlock Text="品牌 Logo" Style="{StaticResource Section}"/>
       </DockPanel>
       <Grid Margin="0,0,0,13">
@@ -348,6 +351,12 @@
        </Button>
        <Button x:Name="RemoveLogo" Visibility="Collapsed" Style="{StaticResource Ghost}" HorizontalAlignment="Right" Content="×" Margin="0,0,5,0" FontSize="17" ToolTip="移除 Logo"/>
       </Grid>
+      <DockPanel x:Name="MarkTools" Margin="0,0,0,7" Visibility="Collapsed">
+       <Button x:Name="RemoveTarget" Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="移除" ToolTip="移除选中的位置，至少保留一个。按 Delete 也可移除。"/>
+       <Button x:Name="AddTarget" Style="{StaticResource Mini}" DockPanel.Dock="Right" Content="＋ 补框" Foreground="{StaticResource Mint}" ToolTip="保留现有位置，拖框圈住另一个旧标，每条素材最多 3 个" Margin="0,0,4,0" Padding="7,0"/>
+       <TextBlock Text="位置" Margin="0,0,9,0" Foreground="{StaticResource Body}"/>
+       <StackPanel x:Name="TargetTabs" Orientation="Horizontal"/>
+      </DockPanel>
       <DockPanel Margin="0,0,0,5">
        <CheckBox x:Name="BlurCheck" Content="柔和遮蔽旧标" IsChecked="True" VerticalAlignment="Center" ToolTip="对整批生效。用周围画面淡化旧标，补足新标透明缺口，边缘沿轮廓渐隐。"/>
        <Button x:Name="Rescan" Style="{StaticResource Link}" Content="重新识别" HorizontalAlignment="Right" ToolTip="重新检查所有素材，保留手动设置"/>
@@ -367,8 +376,8 @@
       <TextBlock Style="{StaticResource Note}" x:Name="Position" Foreground="{StaticResource Mint}" Text="导入后逐个识别旧标"/>
       <TextBlock Style="{StaticResource Note}" x:Name="BoxTip" Text="可拖出画面边缘，拖动四角缩放。" Margin="0,4,0,10"/>
       <UniformGrid x:Name="ManualActions" Columns="2" Margin="-3,0" Visibility="Collapsed">
-       <Button x:Name="ApplyShape" Margin="3,0" Content="套用同方向" ToolTip="只更新同一比例组中未识别、未手调的素材。4:5 和 9:16 分开套用。"/>
-       <Button x:Name="ApplyAll" Margin="3,0" Content="套用全部" ToolTip="只更新未识别、未手调的素材"/>
+       <Button x:Name="ApplyShape" Margin="3,0" Content="套用同方向" ToolTip="将选中的一个位置设为同一比例组的默认位置，保留已定位和手调的素材。"/>
+       <Button x:Name="ApplyAll" Margin="3,0" Content="套用全部" ToolTip="将选中的一个位置设为所有比例的默认位置，保留已定位和手调的素材。"/>
       </UniformGrid>
       <Border Background="{StaticResource Line}" Height="1" Margin="0,7,0,7"/>
       <DockPanel Margin="0,0,0,7">

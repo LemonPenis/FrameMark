@@ -117,9 +117,44 @@ namespace FrameMark
 
         public LogoHit Match(MarkPattern pattern, CancellationToken token)
         {
+            var matches = MatchAll(pattern,token);
+            return matches.Count == 0 ? null : matches[0];
+        }
+
+        // Keep separate minima for physically distinct occurrences of a pattern.
+        // A single threshold set by the best hit would reject the same icon at
+        // another scale before it had the chance to be refined.
+        sealed class Candidate
+        {
+            public int X,Y,W,H;
+            public double Error;
+            public bool Near(int x,int y,int w,int h)
+            {
+                return Math.Abs(2*(X-x)+W-w) <= Math.Max(W,w) &&
+                    Math.Abs(2*(Y-y)+H-h) <= Math.Max(H,h);
+            }
+        }
+        const int SeedLimit = 6;
+        static void Consider(List<Candidate> seeds,int x,int y,int w,int h,double error)
+        {
+            int insert=0;
+            while (insert<seeds.Count && seeds[insert].Error<=error)
+            {
+                if (seeds[insert].Near(x,y,w,h)) return;
+                insert++;
+            }
+            for (int i=seeds.Count-1; i>=insert; i--)
+                if (seeds[i].Near(x,y,w,h)) seeds.RemoveAt(i);
+            seeds.Insert(insert,new Candidate { X=x,Y=y,W=w,H=h,Error=error });
+            if (seeds.Count>SeedLimit) seeds.RemoveAt(SeedLimit);
+        }
+
+        public List<LogoHit> MatchAll(MarkPattern pattern, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
             var want=pattern.Values;
             bool learned=pattern.Learned;
-            int w0=0,h0=0,x0=0,y0=0;
+            var seeds=new List<Candidate>(SeedLimit+1);
             double best=42;
             double upper=Math.Min(width*.63,height*.49*pattern.Ratio);
             int min = Math.Max(Cols,Math.Max((int)Math.Ceiling(Rows*pattern.Ratio),Math.Min(width,height)/16));
@@ -138,14 +173,34 @@ namespace FrameMark
                         if (Distance(g,x,y,want,best+12,4) < best+12)
                         {
                             double distance=Distance(g,x,y,want,best,1);
-                            if (distance<best) { best=distance; w0=w; h0=h; x0=x; y0=y; }
+                            if (distance<best)
+                            {
+                                Consider(seeds,x,y,w,h,distance);
+                                best=seeds.Count<SeedLimit ? 42 : seeds[SeedLimit-1].Error;
+                            }
                         }
                         if (x==width-w) break;
                     }
                     if (y==height-h) break;
                 }
             }
-            if (w0==0) return null;
+            var hits = new List<LogoHit>();
+            foreach (var seed in seeds)
+            {
+                token.ThrowIfCancellationRequested();
+                var hit=Refine(pattern,seed);
+                if (hit!=null) hits.Add(hit);
+            }
+            hits.Sort((a,b)=>b.Score.CompareTo(a.Score));
+            return hits;
+        }
+
+        LogoHit Refine(MarkPattern pattern,Candidate seed)
+        {
+            var want=pattern.Values;
+            bool learned=pattern.Learned;
+            int x0=seed.X,y0=seed.Y,w0=seed.W,h0=seed.H;
+            double best=seed.Error;
             int cx=x0+w0/2,cy=y0+h0/2, radius=Math.Max(2,w0/9);
             int step=Math.Max(1,w0/32);
             for (int pass=0;pass<2;pass++)

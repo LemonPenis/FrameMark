@@ -8,8 +8,8 @@ using System.Windows.Media.Imaging;
 
 [assembly: AssemblyTitle("映标 FrameMark")]
 [assembly: AssemblyDescription("本地视频与图片批处理")]
-[assembly: AssemblyVersion("1.3.1.0")]
-[assembly: AssemblyFileVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace FrameMark

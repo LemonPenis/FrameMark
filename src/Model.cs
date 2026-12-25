@@ -49,6 +49,9 @@ namespace FrameMark
         public bool Blur = true;
         public bool Cover;
         public bool Auto;
+        // Preserve the artwork's edge adjustment when converting an
+        // automatically positioned box to a manually draggable one.
+        public double OffsetX, OffsetY;
 
         public LogoBox Copy() { return (LogoBox)MemberwiseClone(); }
     }
@@ -59,6 +62,7 @@ namespace FrameMark
         public int Width, Height;
         public double KeepSeconds;
         public LogoBox Box;
+        public LogoBox[] Boxes;
         public string Output;
     }
 }

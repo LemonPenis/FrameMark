@@ -55,7 +55,12 @@ namespace FrameMark
 
         public static LogoBox Resolve(Item item, LogoBox fallback)
         {
-            LogoHit hit = LogoScanner.Project(item.Found, item.Source, item.W, item.H);
+            return Resolve(item, fallback, item.Found);
+        }
+
+        public static LogoBox Resolve(Item item, LogoBox fallback, LogoHit sourceHit)
+        {
+            LogoHit hit = LogoScanner.Project(sourceHit, item.Source, item.W, item.H);
             if (hit == null) return fallback.Copy();
             // A slight upward offset lets the wider lower section of a wordmark
             // hide the old badge. Do not clamp it back into the picture.
@@ -75,22 +80,38 @@ namespace FrameMark
         }
     }
 
+    internal sealed class LogoTarget
+    {
+        public LogoHit Hit;
+        public LogoBox Box = new LogoBox();
+        public bool Manual;
+    }
+
     internal sealed class Item : INotifyPropertyChanged
     {
         public Media Source;
-        public LogoBox Box;
-        public LogoHit Found;
-        public bool Analyzed, ManualBox, ScanError;
+        public const int MarkLimit = 3;
+        public readonly List<LogoTarget> Marks = new List<LogoTarget> { new LogoTarget() };
+        public readonly List<LogoHit> Ignored = new List<LogoHit>();
+        public LogoHit[] Detected = new LogoHit[0];
+        public int ActiveMark;
+        public LogoTarget SelectedMark { get { return Marks[ActiveMark]; } }
+        public LogoBox Box { get { return SelectedMark.Box; } set { SelectedMark.Box=value; } }
+        public LogoHit Found { get { return SelectedMark.Hit; } set { SelectedMark.Hit=value; } }
+        public bool ManualBox { get { return SelectedMark.Manual; } set { SelectedMark.Manual=value; } }
+        public bool UseDefault { get { return Marks.Count==1 && !ManualBox && Found==null && Ignored.Count==0; } }
+        public bool Analyzed, ScanError;
         public string Placement
         {
             get {
                 if (!Valid) return "";
+                if (Marks.Count > 1) return Marks.Count + " 个标";
                 if (ManualBox) return "手调";
                 if (Found != null) return "已定位";
                 return ScanError ? "识别失败" : Analyzed ? "默认" : "待识别";
             }
         }
-        public Brush PlacementColor { get { return ScanError ? Brushes.SandyBrown : Found != null && !ManualBox ? Brushes.MediumAquamarine : Brushes.LightSlateGray; } }
+        public Brush PlacementColor { get { return ScanError ? Brushes.SandyBrown : Marks.Count>1 || (Found != null && !ManualBox) ? Brushes.MediumAquamarine : Brushes.LightSlateGray; } }
         public TailResult Detection;
         public Shape? Override;
         public double? ManualKeep;
@@ -185,7 +206,8 @@ namespace FrameMark
         {
             return new RenderJob {
                 Source = Source, Tail = Picture ? null : tails[(int)Kind], Logo = logo,
-                Box = Box.Copy(), KeepSeconds = Keep, Width = W, Height = H
+                Box = Box.Copy(), Boxes = Marks.Select(t=>t.Box.Copy()).ToArray(),
+                KeepSeconds = Keep, Width = W, Height = H
             };
         }
     }
