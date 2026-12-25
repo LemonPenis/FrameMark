@@ -1,10 +1,12 @@
-# 映标 FrameMark 1.3
+# 映标 FrameMark 1.3.1
+
+[下载 Windows 版](https://github.com/LemonPenis/FrameMark/releases/latest/download/FrameMark-Windows.zip) · [查看发行说明](https://github.com/LemonPenis/FrameMark/releases/latest)
 
 Windows 桌面工具，可批量给图片和视频加 Logo，给视频更换尾版。所有素材处理都在本机完成。点击「检查更新」时会连接 GitHub。
 
 ## 开始使用
 
-双击 `FrameMark.exe`，也可以把一个素材文件夹直接拖到程序图标上。
+解压 `FrameMark-Windows.zip` 到可写目录，双击 `FrameMark.exe`，也可以把一个素材文件夹直接拖到程序图标上。需要安装 FFmpeg 和 FFprobe，具体位置见下方「运行和构建」。
 
 **只换 Logo**　选择素材和新 Logo，将四个新尾版位置全部留空，选择「不裁剪」。完成识别后，左侧会分别显示「已定位」「默认」或「手调」。可直接批量导出。视频仍按下文规定的四种尺寸编码，保留完整片尾。
 
@@ -60,9 +62,9 @@ Windows 桌面工具，可批量给图片和视频加 Logo，给视频更换尾�
 
 ## 检查更新
 
-从 1.3 起，完成当前批次的导出后，点击右上角「检查更新」。发现新正式版时会提示版本号，确认后自动下载、验证、备份并重启。重启会清空未导出的会话设置。此前的 1.2 版需先手动打开新版。
+从 1.3 起，完成当前批次的导出后，点击右上角「检查更新」。发现新正式版时会提示版本号，确认后自动下载、验证、备份并重启。重启会清空未导出的会话设置。若 1.3.0 检查更新遇到网络限流，或仍在使用 1.2，请从上方链接手动下载一次新版。
 
-[源码仓库](https://github.com/LemonPenis/FrameMark) 和 [正式版](https://github.com/LemonPenis/FrameMark/releases/latest) 为私有资源。更新需要本机 Git 凭据管理器或 GitHub CLI 已登录有权限的账号。读取授权仅用于访问 GitHub，不在程序目录保存令牌。使用更新功能时请保留文件名 `FrameMark.exe`，并放在可写目录。离线仍可正常处理素材。
+[源码仓库](https://github.com/LemonPenis/FrameMark) 和 [正式版](https://github.com/LemonPenis/FrameMark/releases/latest) 均已公开。从 1.3.1 起，客户端直接访问 GitHub 公开发布页，无需注册、登录或安装 Git，也不会读取本机 Git 凭据。使用更新功能时请保留文件名 `FrameMark.exe`，并放在可写目录。离线仍可正常处理素材。
 
 更新会用内置公钥验证下载的程序签名，并检查程序集名称及版本。只接受比本机更新的正式版。升级后旧程序以 `FrameMark.exe.*.bak` 保存在原目录，启动失败会尝试自动恢复。需要手动恢复时先关闭程序，再将备份复制到独立目录并命名为 `FrameMark.exe`。
 
@@ -76,15 +78,15 @@ Windows 桌面工具，可批量给图片和视频加 Logo，给视频更换尾�
 .\build.ps1 -Test -Package
 ```
 
-生成的可执行文件与压缩包在 `dist\1.3`。测试在 `build\tests` 生成短片、图片和导出结果，并在 `build` 生成窗口布局预览。
+生成的可执行文件与压缩包在 `dist\1.3.1`。测试在 `build\tests` 生成短片、图片和导出结果，并在 `build` 生成窗口布局预览。
 
 ## 发布者说明
 
-更新应用版本、清单、窗口标题和构建输出目录，通过测试并将源码提交推送到 `main`。下列命令示例适用于 1.3.0。发布说明使用 UTF-8 文本，实际发布时替换版本号与文件路径。发布脚本会校验远端仓库、提交、签名和压缩包内容，先建草稿再上传发行附件。
+更新应用版本、清单、窗口标题和构建输出目录，通过测试并将源码提交推送到 `main`。下列命令示例适用于 1.3.1。仅发布者需要仓库写入权限、Git 凭据及签名密钥。发布说明使用 UTF-8 文本，实际发布时替换版本号与文件路径。发布脚本会校验远端仓库、提交、签名和压缩包内容，先建草稿再上传发行附件。
 
 ```powershell
-.\tools\Sign.ps1 -Path .\dist\1.3\FrameMark.exe
-.\tools\Publish.ps1 -Version 1.3.0 -NotesFile .\build\release-notes.md
+.\tools\Sign.ps1 -Path .\dist\1.3.1\FrameMark.exe
+.\tools\Publish.ps1 -Version 1.3.1 -NotesFile .\build\release-notes.md
 .\build\Checks.exe --online
 ```
 

@@ -8,7 +8,7 @@ $repo = 'LemonPenis/FrameMark'
 $tag = "v$Version"
 $expected = [Version]"$Version.0"
 if ($expected.ToString(3) -cne $Version) { throw 'Use a version such as 1.3.0.' }
-$dist = Join-Path $root ('dist\' + $expected.ToString(2))
+$dist = Join-Path $root ('dist\' + $expected.ToString(3))
 $notes = [IO.File]::ReadAllText((Get-Item -LiteralPath $NotesFile).FullName, [Text.UTF8Encoding]::new($false,$true))
 if (!$notes.Trim()) { throw 'Release notes are empty.' }
 
@@ -118,7 +118,7 @@ try {
     $base = "/repos/$repo"
     if ((Invoke-FrameMarkApi GET '/user').id -ne 35719185) { throw 'Wrong GitHub account.' }
     $remote = Invoke-FrameMarkApi GET $base
-    if (!$remote.private -or $remote.id -ne 1510858171) { throw 'Check the destination repository and visibility.' }
+    if ($remote.visibility -cne 'public' -or $remote.id -ne 1510858171) { throw 'Check the destination repository and visibility.' }
     if ((Invoke-FrameMarkApi GET "$base/git/ref/heads/main").object.sha -cne $head) { throw 'Remote main differs from HEAD.' }
     if ((Invoke-FrameMarkApi GET "$base/git/matching-refs/tags/$tag") | Where-Object { $_.ref -ceq "refs/tags/$tag" }) {
         throw "Tag $tag exists. No changes made."

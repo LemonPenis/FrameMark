@@ -1,24 +1,18 @@
 using System;
-using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Cache;
 using System.Reflection;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace FrameMark
 {
     internal sealed class UpdateRelease
     {
         public Version Version;
-        internal long ExeId, SignatureId;
-        internal string AuthTool;
     }
 
     // No automatic network access. Only Check and Install contact GitHub.
@@ -26,71 +20,10 @@ namespace FrameMark
     {
         public const string Repository = "LemonPenis/FrameMark";
         const string Exe = "FrameMark.exe";
-        const string Api = "https://api.github.com/repos/" + Repository + "/releases/";
-        const string SignIn = "无法访问 " + Repository + " 的正式版本。请在 Git 凭据管理器或 GitHub CLI 登录有此仓库读取权限的账号，并确认已发布正式版本。";
+        const string Releases = "https://github.com/" + Repository + "/releases/";
         const string Relaunch = "--framemark-updated";
         const string EventPrefix = @"Local\FrameMark-Ready-";
         static EventWaitHandle started;
-
-        sealed class AccessFailure : InvalidOperationException
-        {
-            public AccessFailure() : base(SignIn) { }
-        }
-
-        // Use installed clients, never search the app or media folder for a
-        // credential helper. Output stays in memory, never on the command line.
-        static string Credential(string tool, CancellationToken token)
-        {
-            if (tool == null) return null;
-            token.ThrowIfCancellationRequested();
-            bool git = tool == "git";
-            var roots = new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs") };
-            string file = roots.Where(Path.IsPathRooted).Select(root =>
-                Path.Combine(root,git ? @"Git\cmd\git.exe" : @"GitHub CLI\gh.exe")).FirstOrDefault(File.Exists);
-            if (file == null) return null;
-            var psi = new ProcessStartInfo(file, git ? "-c credential.interactive=false credential fill" : "auth token --hostname github.com") {
-                WorkingDirectory = Environment.SystemDirectory, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true
-            };
-            psi.EnvironmentVariables["GCM_INTERACTIVE"] = "Never";
-            psi.EnvironmentVariables["GIT_TERMINAL_PROMPT"] = "0";
-            psi.EnvironmentVariables["GH_PROMPT_DISABLED"] = "1";
-            foreach (var key in new[] { "GIT_DIR","GIT_WORK_TREE","GIT_ASKPASS","SSH_ASKPASS","GIT_CONFIG_COUNT","GIT_CONFIG_PARAMETERS" })
-                psi.EnvironmentVariables.Remove(key);
-            try
-            {
-                using (var p = Process.Start(psi))
-                {
-                    var output = p.StandardOutput.ReadToEndAsync();
-                    p.BeginErrorReadLine();
-                    if (git) p.StandardInput.Write("protocol=https\nhost=github.com\npath=" + Repository + ".git\n\n");
-                    p.StandardInput.Close();
-                    var clock = Stopwatch.StartNew();
-                    while (!p.WaitForExit(100))
-                        if (token.IsCancellationRequested || clock.ElapsedMilliseconds > 12000)
-                        {
-                            p.Kill();
-                            token.ThrowIfCancellationRequested();
-                            return null;
-                        }
-                    token.ThrowIfCancellationRequested();
-                    if (p.ExitCode != 0 || !output.Wait(1000)) return null;
-                    string value = output.Result.Trim();
-                    if (git)
-                    {
-                        var line = value.Split('\n').FirstOrDefault(s => s.StartsWith("password=",StringComparison.Ordinal));
-                        if (line == null) return null;
-                        value = line.Substring(9).TrimEnd('\r');
-                    }
-                    return value.Length > 0 && value.Length < 4096 && value.All(c => c > ' ' && c < 127) ? value : null;
-                }
-            }
-            catch (IOException) { return null; }
-            catch (Win32Exception) { return null; }
-            catch (InvalidOperationException) { return null; }
-        }
 
         internal static bool AllowedAssetHost(Uri uri)
         {
@@ -99,49 +32,25 @@ namespace FrameMark
                 uri.Host == "objects.githubusercontent.com" || uri.Host == "github-releases.githubusercontent.com");
         }
 
-        static byte[] Download(string endpoint, string access, bool asset, int limit, CancellationToken token)
+        // Read public web resources only. No credentials, git subprocesses,
+        // browser session or anonymous REST API quota are required.
+        static T Get<T>(Uri url, CancellationToken token, Func<HttpWebResponse,T> read)
         {
             ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            Uri url = new Uri(Api + endpoint);
-            for (int hop=0; hop<=1; hop++)
+            for (int attempt=0; ; attempt++)
             {
                 token.ThrowIfCancellationRequested();
                 var r = (HttpWebRequest)WebRequest.Create(url);
                 r.AllowAutoRedirect = false;
+                r.UseDefaultCredentials = false;
                 r.UserAgent = "FrameMark-Windows";
-                r.Accept = asset ? "application/octet-stream" : "application/vnd.github+json";
-                r.Timeout = r.ReadWriteTimeout = 25000;
+                r.Timeout = r.ReadWriteTimeout = 20000;
                 r.CachePolicy = new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);
-                if (hop == 0 && access != null) r.Headers[HttpRequestHeader.Authorization] = "Bearer " + access;
                 try
                 {
                     using (token.Register(r.Abort))
                     using (var response = (HttpWebResponse)r.GetResponse())
-                    {
-                        if (asset && hop == 0 && response.StatusCode == HttpStatusCode.Found)
-                        {
-                            // Follow a single GitHub asset redirect using a fresh
-                            // request. Never forward the Authorization header.
-                            if (!Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out url) || !AllowedAssetHost(url))
-                                throw new InvalidDataException("更新下载地址不受信任，操作已停止。");
-                            continue;
-                        }
-                        if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > limit)
-                            throw new InvalidDataException("更新响应异常或文件过大。");
-                        using (var source = response.GetResponseStream())
-                        using (var target = new MemoryStream())
-                        {
-                            var buffer = new byte[65536];
-                            int n;
-                            while ((n = source.Read(buffer,0,buffer.Length)) != 0)
-                            {
-                                token.ThrowIfCancellationRequested();
-                                if (target.Length + n > limit) throw new InvalidDataException("更新文件过大。");
-                                target.Write(buffer,0,n);
-                            }
-                            return target.ToArray();
-                        }
-                    }
+                        return read(response);
                 }
                 catch (WebException ex)
                 {
@@ -149,54 +58,40 @@ namespace FrameMark
                     {
                         token.ThrowIfCancellationRequested();
                         int code = response == null ? 0 : (int)response.StatusCode;
-                        if (hop == 0 && (code == 401 || code == 403 || code == 404)) throw new AccessFailure();
-                        // Do not expose a signed redirect URL in errors.
+                        if (attempt == 0 && (code == 0 || code >= 500))
+                        {
+                            if (token.WaitHandle.WaitOne(600)) token.ThrowIfCancellationRequested();
+                            continue;
+                        }
+                        if (code == 404) throw new IOException("未找到公开发行文件，请稍后重试。");
                         throw new IOException("连接 GitHub 失败，请稍后重试。" + (code == 0 ? "" : " HTTP " + code));
                     }
                 }
                 catch (IOException) { token.ThrowIfCancellationRequested(); throw; }
             }
-            throw new InvalidDataException("更新下载重定向异常。");
         }
 
-        sealed class Asset
+        static string Redirect(HttpWebResponse response)
         {
-            public long id { get; set; }
-            public string name { get; set; }
-            public string state { get; set; }
+            int status = (int)response.StatusCode;
+            if (status != 302 && status != 301 && status != 303 && status != 307 && status != 308)
+                throw new InvalidDataException("未获取到 GitHub 正式版本。");
+            return response.Headers["Location"];
         }
 
-        sealed class Release
+        // Accept only the canonical tag format produced by tools/Publish.ps1.
+        // Build both asset paths locally from the same tag, pinning the version
+        // even if a new release arrives between the check and installation.
+        internal static UpdateRelease Parse(string location, Version current)
         {
-            public string tag_name { get; set; }
-            public bool draft { get; set; }
-            public bool prerelease { get; set; }
-            public Asset[] assets { get; set; }
-        }
-
-        internal static UpdateRelease Parse(string json, Version current)
-        {
-            Release info;
-            try { info = new JavaScriptSerializer { RecursionLimit = 20 }.Deserialize<Release>(json); }
-            catch (ArgumentException) { throw new InvalidDataException("无法读取 GitHub 版本信息。"); }
-            if (info == null || info.draft || info.prerelease || string.IsNullOrEmpty(info.tag_name))
-                throw new InvalidDataException("未获取到有效的正式版本。");
-            string tag = info.tag_name;
-            if (tag.StartsWith("v", StringComparison.OrdinalIgnoreCase)) tag = tag.Substring(1);
-            Version version;
-            if (!Version.TryParse(tag,out version)) throw new InvalidDataException("发行标签不是有效的版本号。");
-            version = new Version(version.Major,version.Minor,Math.Max(0,version.Build),Math.Max(0,version.Revision));
-            if (version <= current) return null;
-            var release = new UpdateRelease { Version = version };
-            foreach (var item in info.assets ?? new Asset[0])
-            {
-                if (item == null || item.state != "uploaded" || item.id <= 0) continue;
-                if (item.name == Exe) release.ExeId = item.id;
-                if (item.name == Exe + ".sig") release.SignatureId = item.id;
-            }
-            if (release.ExeId == 0 || release.SignatureId == 0 || release.SignatureId == release.ExeId)
-                throw new InvalidDataException("新版缺少程序或签名文件，请等待发布完成后重试。");
-            return release;
+            const string prefix = Releases + "tag/v";
+            Version raw;
+            if (string.IsNullOrEmpty(location) || !location.StartsWith(prefix,StringComparison.Ordinal) ||
+                !Version.TryParse(location.Substring(prefix.Length),out raw) ||
+                raw.Build < 0 || raw.Revision != -1 || location != prefix + raw.ToString(3))
+                throw new InvalidDataException("更新地址或版本号无效。");
+            var version = new Version(raw.Major, raw.Minor, raw.Build, 0);
+            return version <= current ? null : new UpdateRelease { Version=version };
         }
 
         public static UpdateRelease Check(CancellationToken token)
@@ -206,20 +101,39 @@ namespace FrameMark
 
         static UpdateRelease ReadLatest(Version current, CancellationToken token)
         {
-            foreach (var tool in new[] { "git", "gh", null })
+            return Parse(Get(new Uri(Releases+"latest"),token,Redirect),current);
+        }
+
+        static byte[] ReadAsset(HttpWebResponse response, int limit, CancellationToken token)
+        {
+            if (response.StatusCode != HttpStatusCode.OK || response.ContentLength > limit)
+                throw new InvalidDataException("更新响应异常或文件过大。");
+            using (var source = response.GetResponseStream())
+            using (var target = new MemoryStream())
             {
-                string access = Credential(tool,token);
-                if (tool != null && access == null) continue;
-                try
+                var buffer = new byte[65536];
+                int n;
+                while ((n = source.Read(buffer,0,buffer.Length)) != 0)
                 {
-                    var json = Download("latest",access,false,2097152,token);
-                    var release = Parse(Encoding.UTF8.GetString(json),current);
-                    if (release != null) release.AuthTool = tool;
-                    return release;
+                    token.ThrowIfCancellationRequested();
+                    if (target.Length + n > limit) throw new InvalidDataException("更新文件过大。");
+                    target.Write(buffer,0,n);
                 }
-                catch (AccessFailure) { if (tool == null) throw; }
+                if (target.Length == 0) throw new InvalidDataException("更新文件为空。");
+                return target.ToArray();
             }
-            throw new AccessFailure();
+        }
+
+        static byte[] Download(Version version, string file, int limit, CancellationToken token)
+        {
+            var url = new Uri(Releases + "download/v" + version.ToString(3) + "/" + file);
+            return Get(url,token,response => {
+                if (response.StatusCode == HttpStatusCode.OK) return ReadAsset(response,limit,token);
+                Uri target;
+                if (!Uri.TryCreate(Redirect(response),UriKind.Absolute,out target) || !AllowedAssetHost(target))
+                    throw new InvalidDataException("更新下载地址不受信任，操作已停止。");
+                return Get(target,token,r => ReadAsset(r,limit,token));
+            });
         }
 
         internal static void Verify(byte[] program, byte[] signature, string publicKey, Version expected)
@@ -261,10 +175,8 @@ namespace FrameMark
 
         static byte[] FetchProgram(UpdateRelease release, CancellationToken token)
         {
-            string access = Credential(release.AuthTool,token);
-            if (release.AuthTool != null && access == null) throw new AccessFailure();
-            var signature = Download("assets/" + release.SignatureId.ToString(CultureInfo.InvariantCulture),access,true,1024,token);
-            var program = Download("assets/" + release.ExeId.ToString(CultureInfo.InvariantCulture),access,true,32*1024*1024,token);
+            var signature = Download(release.Version,Exe+".sig",1024,token);
+            var program = Download(release.Version,Exe,32*1024*1024,token);
             token.ThrowIfCancellationRequested();
             Verify(program,signature,UpdateTrust.PublicKeyXml,release.Version);
             return program;

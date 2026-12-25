@@ -23,17 +23,17 @@ namespace FrameMark
 
         public static void Run(string root)
         {
-            const string json = "{\"tag_name\":\"v1.3.1\",\"draft\":false,\"prerelease\":false,\"assets\":[" +
-                "{\"name\":\"FrameMark.exe\",\"id\":3000000020,\"state\":\"uploaded\"}," +
-                "{\"name\":\"FrameMark.exe.sig\",\"id\":3000000021,\"state\":\"uploaded\"}]}";
+            const string tags = "https://github.com/LemonPenis/FrameMark/releases/tag/";
             var now = new Version(1,3,0,0);
-            var next = Updater.Parse(json,now);
-            Check(next.Version == new Version(1,3,1,0) && next.ExeId == 3000000020L && next.SignatureId == 3000000021L,"release ids");
-            Check(Updater.Parse(json.Replace("v1.3.1","v1.3"),now) == null, "normalization");
-            Check(Updater.Parse(json.Replace("v1.3.1","v1.2.99"),now) == null, "no downgrade");
-            Reject(() => Updater.Parse(json.Replace("false","true"),now), "unpublished");
-            Reject(() => Updater.Parse(json.Replace(".sig",".txt"),now), "missing signature");
-            Reject(() => Updater.Parse(json.Replace("v1.3.1","v1.3.1-beta"),now), "pre-release");
+            var next = Updater.Parse(tags + "v1.3.1",now);
+            Check(next.Version == new Version(1,3,1,0),"new public release");
+            Check(Updater.Parse(tags + "v1.3.0",now) == null,"current");
+            Check(Updater.Parse(tags + "v1.2.99",now) == null,"no downgrade");
+            foreach (var value in new[] { null, "", tags + "v1.3.1-beta", tags + "v1.3.1/other",
+                tags + "v1.3.1?x", tags + "v1.3.1.1", tags + "v01.3.1", tags + "v1.3",
+                tags.Replace("https:","http:") + "v1.3.1", tags.Replace("FrameMark","Other") + "v1.3.1",
+                tags.Replace("github.com","github.com.invalid") + "v1.3.1" })
+                Reject(() => Updater.Parse(value,now), "invalid tag or repository");
             Check(Updater.AllowedAssetHost(new Uri("https://release-assets.githubusercontent.com/file?x=2")), "GitHub assets");
             foreach (var text in new[] { "http://release-assets.githubusercontent.com/file", "https://example.com/file",
                 "https://objects.githubusercontent.com.evil.invalid/", "https://objects.githubusercontent.com:444/file",
@@ -41,9 +41,9 @@ namespace FrameMark
                 Check(!Updater.AllowedAssetHost(new Uri(text)), "redirect " + text);
 
             // Sign only the local test payload with an ephemeral key. The real
-            // private key and any authenticated network client stay out of tests.
+            // private key stays out of tests.
             var local = Assembly.GetExecutingAssembly().GetName().Version;
-            var path = Path.GetFullPath(Path.Combine(root,"..","..","dist",local.ToString(2),"FrameMark.exe"));
+            var path = Path.GetFullPath(Path.Combine(root,"..","..","dist",local.ToString(3),"FrameMark.exe"));
             byte[] payload = File.ReadAllBytes(path);
             using (var rsa = new RSACryptoServiceProvider(2048, new CspParameters(24) { Flags = CspProviderFlags.CreateEphemeralKey }))
             {
