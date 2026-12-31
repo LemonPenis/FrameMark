@@ -25,6 +25,12 @@ namespace FrameMark
                 var root = Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tests")).FullName;
                 var editor = new Editor();
                 Console.WriteLine("WPF loaded");
+                if (args.Length >= 4 && args[0] == "--caption")
+                {
+                    editor.CaptionExamples(args[1], args[2], args.Skip(3).ToArray());
+                    app.Shutdown();
+                    return 0;
+                }
                 if (args.Length>=4 && args[0]=="--multi")
                 {
                     editor.MultiExamples(args[1],args[2],args.Skip(3).ToArray());
@@ -63,6 +69,7 @@ namespace FrameMark
                     Console.WriteLine("Tail detection passed");
                     RenderChecks.Run(root);
                     MultiRenderChecks.Run(root);
+                    CaptionRenderChecks.Run(root);
                     Console.WriteLine("Renderer passed");
                     FormatChecks.Run(root);
                     SuffixChecks.Run(root);
@@ -72,6 +79,7 @@ namespace FrameMark
                     Console.WriteLine("4:5 and suffix checks passed");
                 }
                 editor.WorkflowChecks(root, args);
+                new Editor().CheckCaptions(root);
                 Console.WriteLine("Workflow passed");
                 app.Shutdown();
                 return 0;

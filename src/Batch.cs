@@ -169,7 +169,7 @@ namespace FrameMark
             {
                 if (!String.IsNullOrEmpty(Status)) return Status;
                 if (!Valid) return "读取失败";
-                if (Picture) return "仅加 Logo";
+                if (Picture) return "原尺寸";
                 if (Review) return Mode == TrimMode.Fixed ? "过短 · 未裁" : "待确认";
                 if (Keep < Source.Duration) return "裁 " + (Source.Duration - Keep).ToString("0.##") + " 秒";
                 if (Mode == TrimMode.Auto && Detection == null && !ManualKeep.HasValue) return Checking ? "检查中" : "未检查";

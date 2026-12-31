@@ -57,6 +57,7 @@ namespace FrameMark
             Bind("ApplyShape", () => ApplyBox(false));
             Bind("ApplyAll", () => ApplyBox(true));
             HighlightCorner(1);
+            WireCaption();
             Field("Suffix").TextChanged += delegate { UpdateNameHint(); };
             Field("Suffix").IsKeyboardFocusWithinChanged += delegate { UpdateNameHint(); };
             foreach (string key in new[] { "BW", "BH", "Seconds" })
@@ -311,6 +312,7 @@ namespace FrameMark
             Btn("PickLogo").ToolTip = logo == null ? "选择 Logo 图片" : logo.Path;
             Show("Plus", logo == null);
             Show("RemoveLogo", logo != null);
+            ShowLogoTools();
             for (int i = 0; i < tails.Length; i++)
             {
                 var tail = tails[i];

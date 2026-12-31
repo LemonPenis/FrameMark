@@ -55,9 +55,16 @@ namespace FrameMark
             return Preview(new RenderJob { Source=media, Width=width, Height=height },seconds,token);
         }
 
-        // Return a clean preview and (when a mark is visible) its composited
+        // Return a clean preview and (when an overlay is visible) its composited
         // counterpart side by side. Both see exactly the same decoded frame.
         public static byte[] Preview(RenderJob job, double seconds, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            using (var strip = new CaptionStrip(job))
+                return Preview(job, seconds, token, strip.Image);
+        }
+
+        private static byte[] Preview(RenderJob job, double seconds, CancellationToken token, Media caption)
         {
             var media = job.Source;
             int width = job.Width, height = job.Height;
@@ -70,11 +77,11 @@ namespace FrameMark
             int h = Math.Max(1, (int)Math.Round(height * zoom));
             string scale = "scale=" + w + ":" + h + ",setsar=1,format=rgba";
             var placements = Array.FindAll(LogoGeometry.All(job), p => p != null);
-            if (placements.Length == 0) filters.Add("[scene]"+scale+"[preview]");
+            if (placements.Length == 0 && caption == null) filters.Add("[scene]"+scale+"[preview]");
             else
             {
                 filters.Add("[scene]trim=end_frame=1,setpts=PTS-STARTPTS,split[raw][base]");
-                string branded = AddLogos(filters,job,1,placements);
+                string branded = AddOverlays(filters,job,1,placements,caption);
                 filters.Add("[raw]"+scale+"[unmarked]");
                 filters.Add(branded+scale+"[composite]");
                 filters.Add("[unmarked][composite]hstack=inputs=2[preview]");
@@ -86,6 +93,7 @@ namespace FrameMark
                 if (seek > 0) args.AddRange(new[] { "-ss", Seconds(seek) });
                 Input(args, media);
                 if (placements.Length != 0) Input(args,job.Logo);
+                if (caption != null) Input(args,caption);
                 args.AddRange(new[] {
                     "-filter_complex_threads", "4", "-filter_complex", string.Join(";", filters),
                     "-map", "[preview]", "-frames:v", "1", "-c:v", "png", "-compression_level", "1", "-f", "image2pipe", "pipe:1"
@@ -253,6 +261,19 @@ namespace FrameMark
             return scene;
         }
 
+        private static string AddOverlays(List<string> filters, RenderJob job, int input,
+                                          LogoPlacement[] placements, Media caption)
+        {
+            string scene = AddLogos(filters, job, input, placements);
+            if (caption == null) return scene;
+            // All the logos share one input. Repeat the single caption frame over
+            // the finished main scene only, before any new ending is appended.
+            if (placements.Length != 0) input++;
+            filters.Add(scene + Video(input,caption) + "overlay=0:H-h:format=" +
+                (job.Source.IsImage ? "rgb" : "yuv420") + "[captioned]");
+            return "[captioned]";
+        }
+
         private static long Frames(double duration)
         {
             if (!(duration > 0) || double.IsInfinity(duration)) throw new InvalidDataException("视频有效时长必须大于零。");
@@ -278,6 +299,12 @@ namespace FrameMark
         public static void Export(RenderJob job, Action<double> progress, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            using (var strip = new CaptionStrip(job))
+                Export(job, progress, token, strip.Image);
+        }
+
+        private static void Export(RenderJob job, Action<double> progress, CancellationToken token, Media caption)
+        {
             var source = job.Source;
             var tail = source.IsImage ? null : job.Tail;
             foreach (var media in new[] { source, job.Logo, job.Tail })
@@ -294,12 +321,13 @@ namespace FrameMark
             if (tail != null) Input(args, tail);
             var placements = Array.FindAll(LogoGeometry.All(job), p => p != null);
             if (placements.Length != 0) Input(args, job.Logo);
+            if (caption != null) Input(args, caption);
 
             int w = source.IsImage ? source.Width : job.Width;
             int h = source.IsImage ? source.Height : job.Height;
             if (source.IsImage) filters.Add(Video(0, source) + "format=rgba[base]");
             else Segment(filters, source, 0, "base", w, h, frames, audio);
-            string video = AddLogos(filters, job, tail == null ? 1 : 2, placements);
+            string video = AddOverlays(filters, job, tail == null ? 1 : 2, placements, caption);
             string sound = audio ? "[baseAudio]" : "";
             if (tail != null)
             {

@@ -15,8 +15,9 @@ namespace FrameMark
             if (Busy) return;
             var selected = items.Where(i => i.Enabled && i.Valid).ToArray();
             if (selected.Length == 0) { Error("请勾选要处理的素材。"); return; }
-            if (logo == null) { Error("请先在右侧选择一张 Logo 图片。"); return; }
-            if (!File.Exists(logo.Path)) { Error("找不到 Logo 文件，请重新选择。"); return; }
+            if (!ValidateCaption()) return;
+            if (logo == null && !CaptionEnabled) { Error("请先选择 Logo 图片，或勾选「底部小字」并输入文字。"); return; }
+            if (logo != null && !File.Exists(logo.Path)) { Error("找不到 Logo 文件，请重新选择。"); return; }
             string suffix = Field("Suffix").Text;
             try
             {
@@ -30,7 +31,7 @@ namespace FrameMark
             }
             var videos = selected.Where(i => !i.Picture).ToArray();
             var warnings = new List<string>();
-            if (selected.Any(i=>i.Marks.Any(m=>!m.Manual) && (!i.Analyzed || i.ScanError))) warnings.Add("部分素材未完成旧标识别，将按当前预览位置导出。");
+            if (logo != null && selected.Any(i=>i.Marks.Any(m=>!m.Manual) && (!i.Analyzed || i.ScanError))) warnings.Add("部分素材未完成旧标识别，将按当前预览位置导出。");
             int review = videos.Count(i => i.Review);
             int uncheckedCount = videos.Count(i => i.Detection == null && !i.ManualKeep.HasValue && i.Mode == TrimMode.Auto);
             var missing = videos.Where(i => !i.HasTail).Select(i => Layout.Names[(int)i.Kind]).Distinct().ToArray();
@@ -66,7 +67,7 @@ namespace FrameMark
                 {
                     if (token.IsCancellationRequested) break;
                     var item = selected[k];
-                    var job = item.Plan(logo, tails);
+                    var job = PlanFor(item);
                     int index = k;
                     var update = new Progress<double>(fraction => {
                         if (!exporting || token.IsCancellationRequested || item.Status != "导出中") return;

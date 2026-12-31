@@ -130,7 +130,6 @@ namespace FrameMark
             Label("OutputSize").Text = !valid ? "视频等比适配，空白处用模糊背景补齐" :
                 (it.Picture ? "图片  ·  " : "输出  ·  ") + it.W + " × " + it.H +
                 (video ? "    等比适配 · 模糊补边" : "    原始尺寸");
-            Label("CanvasTip").Text = valid ? "图片只添加 Logo，不拼接尾版" : "图片保持原尺寸，仅添加 Logo";
             UI<Image>("Frame").Source = null;
             UI<Image>("Composite").Source = null;
             Show("ManualActions", valid && it.ManualBox);
@@ -182,7 +181,7 @@ namespace FrameMark
             lastPreview = null;
         }
 
-        bool SamePreview(RenderJob job, double cursor)
+        bool SameFrameAndMarks(RenderJob job, double cursor)
         {
             var prev = lastPreview;
             if (prev == null || cursor != lastCursor || prev.Source != job.Source || prev.Logo != job.Logo ||
@@ -200,12 +199,13 @@ namespace FrameMark
             return true;
         }
 
-        async void Fetch(RenderJob job, double cursor, bool paired)
+        async void Fetch(RenderJob job, double cursor, bool paired, bool keepComposite)
         {
             CancelPreview();
             lastPreview = job;
             lastCursor = cursor;
-            UI<Image>("Composite").Source = null;
+            // Keep the previous line in place while the user types or drags the size slider.
+            if (!keepComposite) UI<Image>("Composite").Source = null;
             bool delay = UI<Image>("Frame").Source != null;
             var request = preview = new CancellationTokenSource();
             var token = request.Token;
@@ -232,6 +232,8 @@ namespace FrameMark
             {
                 if (!token.IsCancellationRequested)
                 {
+                    UI<Image>("Composite").Source = null;
+                    DisplayLayers(false);
                     Label("FrameNote").Text = e.Message;
                     Show("BusyFrame", true);
                 }
@@ -245,13 +247,13 @@ namespace FrameMark
 
         // Draw only the foreground while dragging. The background comes from
         // the renderer so no separate WPF clip or opacity mask can drift.
-        void DisplayLayers(bool hasMark)
+        void DisplayLayers(bool hasEffects)
         {
-            bool composite = !hidden && hasMark && UI<Image>("Composite").Source != null;
+            bool composite = !hidden && hasEffects && UI<Image>("Composite").Source != null;
             Show("Frame", !composite);
-            Show("Brand", !hidden && hasMark);
+            Show("Brand", !hidden && hasEffects);
             Show("Composite", composite);
-            Show("QuickMarks", !composite);
+            Show("QuickMarks", !composite && logo != null);
         }
 
         void Resize()
@@ -273,7 +275,7 @@ namespace FrameMark
             Show("ManualActions", it != null && it.ManualBox && !drawing);
             if (it == null) return;
             LogoBox b = it.Box;
-            Label("CompareText").Text = hidden ? "显示标识" : "隐藏标识";
+            Label("CompareText").Text = hidden ? "显示效果" : "查看原图";
             Btn("Draw").Foreground = Ink(drawing ? "Mint" : "Body");
             Btn("Draw").Content = drawing && !adding ? "取消框选" : "框选旧标";
             Label("Position").Text = adding ? "拖框圈住另一个旧标  ·  Esc 取消" :
@@ -282,17 +284,19 @@ namespace FrameMark
                 it.ScanError ? "识别失败  ·  使用默认位置" : it.Analyzed ? "未识别到旧标  ·  使用默认位置" : "等待识别旧标";
             Field("BW").Text = (b.W * 100).ToString("0.##", CultureInfo.InvariantCulture);
             Field("BH").Text = (b.H * 100).ToString("0.##", CultureInfo.InvariantCulture);
-            var job = it.Plan(logo,tails);
+            var job = PlanFor(it);
             var marks=displayMarks=LogoGeometry.All(job);
             var mark=marks[it.ActiveMark];
-            bool any=marks.Any(p=>p!=null);
-            if (!exporting && !closing && !SamePreview(job,it.Cursor)) Fetch(job,it.Cursor,any);
+            bool any = job.HasCaption || marks.Any(p => p != null);
+            bool sameFrame = SameFrameAndMarks(job, it.Cursor);
+            if (!exporting && !closing && (!sameFrame || lastPreview.Caption != job.Caption || lastPreview.CaptionSize != job.CaptionSize))
+                Fetch(job, it.Cursor, any, sameFrame && job.HasCaption);
             Label("BoxTip").Text = logo == null ? "选择 Logo 后可预览替换效果" : mark == null ? "Logo 已移出画面，请重新调整" :
                 "标识 " + mark.W + " × " + mark.H + " px  ·  " + (b.Blur ? (b.Cover ? "柔和遮蔽" : "轮廓羽化") : "保留原背景");
-            Show("Overlay", !hidden);
-            Show("Locations", !hidden);
+            Show("Overlay", !hidden && !CaptionOnly);
+            Show("Locations", !hidden && !CaptionOnly);
             DisplayLayers(any);
-            if (hidden || double.IsNaN(surface.Width) || surface.Width < 1) return;
+            if (hidden || CaptionOnly || double.IsNaN(surface.Width) || surface.Width < 1) return;
             var overlay = UI<Canvas>("Overlay");
             Canvas.SetLeft(overlay, b.X * surface.Width);
             Canvas.SetTop(overlay, b.Y * surface.Height);

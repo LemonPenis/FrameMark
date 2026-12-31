@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="映标  ·  FrameMark 1.4" Width="1360" Height="862" MinWidth="1030" MinHeight="659"
+        Title="映标  ·  FrameMark 1.5" Width="1360" Height="862" MinWidth="1030" MinHeight="659"
         WindowStartupLocation="CenterScreen" Background="#101318" Foreground="#F3F6FA"
         FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" UseLayoutRounding="True"
         TextOptions.TextFormattingMode="Display" AllowDrop="True">
@@ -246,8 +246,8 @@
      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
       <Button x:Name="Draw" Content="框选旧标" Style="{StaticResource Ghost}" ToolTip="重新框选当前编号的旧标。保留它并添加另一个位置，请点右侧「＋ 补框」。"/>
       <Button x:Name="Learn" Style="{StaticResource Ghost}" ToolTip="框选一个未识别的旧标后，点击这里匹配本批次中的同款 Logo"/>
-      <Button x:Name="Compare" Style="{StaticResource Ghost}" ToolTip="暂时隐藏 Logo 和遮蔽效果，查看原画面" Margin="5,0,0,0">
-       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7B3;" Margin="0,0,6,0"/><TextBlock x:Name="CompareText" Text="隐藏标识"/></StackPanel>
+      <Button x:Name="Compare" Style="{StaticResource Ghost}" ToolTip="切换原画面和包含 Logo、遮蔽及底部小字的效果" Margin="5,0,0,0">
+       <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Icon}" Text="&#xE7B3;" Margin="0,0,6,0"/><TextBlock x:Name="CompareText" Text="查看原图"/></StackPanel>
       </Button>
      </StackPanel>
      <TextBlock Text="画面预览" Style="{StaticResource Section}" Margin="0,0,13,0"/>
@@ -329,7 +329,7 @@
        </WrapPanel>
       </StackPanel>
      </Border>
-     <TextBlock x:Name="CanvasTip" Style="{StaticResource Note}" Text="图片保持原尺寸，仅添加 Logo" Margin="0,0,0,4"/>
+     <TextBlock x:Name="CanvasTip" Style="{StaticResource Note}" Text="图片保持原尺寸，不拼接尾版" Margin="0,0,0,4"/>
     </StackPanel>
    </Grid>
    <Border Grid.Column="2" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0" Background="{StaticResource Panel}">
@@ -351,41 +351,70 @@
        </Button>
        <Button x:Name="RemoveLogo" Visibility="Collapsed" Style="{StaticResource Ghost}" HorizontalAlignment="Right" Content="×" Margin="0,0,5,0" FontSize="17" ToolTip="移除 Logo"/>
       </Grid>
-      <DockPanel x:Name="MarkTools" Margin="0,0,0,7" Visibility="Collapsed">
-       <Button x:Name="RemoveTarget" Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="移除" ToolTip="移除选中的位置，至少保留一个。按 Delete 也可移除。"/>
-       <Button x:Name="AddTarget" Style="{StaticResource Mini}" DockPanel.Dock="Right" Content="＋ 补框" Foreground="{StaticResource Mint}" ToolTip="保留现有位置，拖框圈住另一个旧标，每条素材最多 3 个" Margin="0,0,4,0" Padding="7,0"/>
-       <TextBlock Text="位置" Margin="0,0,9,0" Foreground="{StaticResource Body}"/>
-       <StackPanel x:Name="TargetTabs" Orientation="Horizontal"/>
+      <StackPanel x:Name="LogoOptions">
+       <DockPanel x:Name="MarkTools" Margin="0,0,0,7" Visibility="Collapsed">
+        <Button x:Name="RemoveTarget" Style="{StaticResource Ghost}" DockPanel.Dock="Right" Content="移除" ToolTip="移除选中的位置，至少保留一个。按 Delete 也可移除。"/>
+        <Button x:Name="AddTarget" Style="{StaticResource Mini}" DockPanel.Dock="Right" Content="＋ 补框" Foreground="{StaticResource Mint}" ToolTip="保留现有位置，拖框圈住另一个旧标，每条素材最多 3 个" Margin="0,0,4,0" Padding="7,0"/>
+        <TextBlock Text="位置" Margin="0,0,9,0" Foreground="{StaticResource Body}"/>
+        <StackPanel x:Name="TargetTabs" Orientation="Horizontal"/>
+       </DockPanel>
+       <DockPanel Margin="0,0,0,5">
+        <CheckBox x:Name="BlurCheck" Content="柔和遮蔽旧标" IsChecked="True" VerticalAlignment="Center" ToolTip="对整批生效。用周围画面淡化旧标，补足新标透明缺口，边缘沿轮廓渐隐。"/>
+        <Button x:Name="Rescan" Style="{StaticResource Link}" Content="重新识别" HorizontalAlignment="Right" ToolTip="重新检查所有素材，保留手动设置"/>
+       </DockPanel>
+       <TextBlock Style="{StaticResource Note}" Text="默认位置  ·  仅未识别到旧标时使用" Margin="0,1,0,8"/>
+       <UniformGrid Columns="4" Margin="-2,0,-2,11">
+        <Button x:Name="TL" Style="{StaticResource Mini}" Margin="2,0" Content="左上"/>
+        <Button x:Name="TR" Style="{StaticResource Mini}" Margin="2,0" Content="右上"/>
+        <Button x:Name="BL" Style="{StaticResource Mini}" Margin="2,0" Content="左下"/>
+        <Button x:Name="BR" Style="{StaticResource Mini}" Margin="2,0" Content="右下"/>
+       </UniformGrid>
+       <Grid Margin="0,0,0,10">
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <DockPanel><TextBlock Foreground="{StaticResource Body}" Text="框宽" Margin="0,0,8,0"/><TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" Text="%" Margin="6,0,0,0"/><TextBox x:Name="BW" Text="20"/></DockPanel>
+        <DockPanel Grid.Column="2"><TextBlock Foreground="{StaticResource Body}" Text="框高" Margin="0,0,8,0"/><TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" Text="%" Margin="6,0,0,0"/><TextBox x:Name="BH" Text="12"/></DockPanel>
+       </Grid>
+       <TextBlock Style="{StaticResource Note}" x:Name="Position" Foreground="{StaticResource Mint}" Text="导入后逐个识别旧标"/>
+       <TextBlock Style="{StaticResource Note}" x:Name="BoxTip" Text="可拖出画面边缘，拖动四角缩放。" Margin="0,4,0,10"/>
+       <UniformGrid x:Name="ManualActions" Columns="2" Margin="-3,0" Visibility="Collapsed">
+        <Button x:Name="ApplyShape" Margin="3,0" Content="套用同方向" ToolTip="将选中的一个位置设为同一比例组的默认位置，保留已定位和手调的素材。"/>
+        <Button x:Name="ApplyAll" Margin="3,0" Content="套用全部" ToolTip="将选中的一个位置设为所有比例的默认位置，保留已定位和手调的素材。"/>
+       </UniformGrid>
+      </StackPanel>
+      <Border Background="{StaticResource Line}" Height="1" Margin="0,7,0,9"/>
+      <DockPanel Height="26">
+       <CheckBox x:Name="CaptionEnabled" VerticalAlignment="Center" Foreground="#F3F6FA" ToolTip="为勾选的图片和视频正片添加底部文字。可以单独使用，也可与 Logo 一起导出。">
+        <TextBlock Text="底部小字" Style="{StaticResource Section}"/>
+       </CheckBox>
+       <TextBlock Text="黑底白字  ·  居中" Style="{StaticResource Note}" HorizontalAlignment="Right"/>
       </DockPanel>
-      <DockPanel Margin="0,0,0,5">
-       <CheckBox x:Name="BlurCheck" Content="柔和遮蔽旧标" IsChecked="True" VerticalAlignment="Center" ToolTip="对整批生效。用周围画面淡化旧标，补足新标透明缺口，边缘沿轮廓渐隐。"/>
-       <Button x:Name="Rescan" Style="{StaticResource Link}" Content="重新识别" HorizontalAlignment="Right" ToolTip="重新检查所有素材，保留手动设置"/>
-      </DockPanel>
-      <TextBlock Style="{StaticResource Note}" Text="默认位置  ·  仅未识别到旧标时使用" Margin="0,1,0,8"/>
-      <UniformGrid Columns="4" Margin="-2,0,-2,11">
-       <Button x:Name="TL" Style="{StaticResource Mini}" Margin="2,0" Content="左上"/>
-       <Button x:Name="TR" Style="{StaticResource Mini}" Margin="2,0" Content="右上"/>
-       <Button x:Name="BL" Style="{StaticResource Mini}" Margin="2,0" Content="左下"/>
-       <Button x:Name="BR" Style="{StaticResource Mini}" Margin="2,0" Content="右下"/>
-      </UniformGrid>
-      <Grid Margin="0,0,0,10">
-       <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-       <DockPanel><TextBlock Foreground="{StaticResource Body}" Text="框宽" Margin="0,0,8,0"/><TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" Text="%" Margin="6,0,0,0"/><TextBox x:Name="BW" Text="20"/></DockPanel>
-       <DockPanel Grid.Column="2"><TextBlock Foreground="{StaticResource Body}" Text="框高" Margin="0,0,8,0"/><TextBlock DockPanel.Dock="Right" Style="{StaticResource Note}" Text="%" Margin="6,0,0,0"/><TextBox x:Name="BH" Text="12"/></DockPanel>
-      </Grid>
-      <TextBlock Style="{StaticResource Note}" x:Name="Position" Foreground="{StaticResource Mint}" Text="导入后逐个识别旧标"/>
-      <TextBlock Style="{StaticResource Note}" x:Name="BoxTip" Text="可拖出画面边缘，拖动四角缩放。" Margin="0,4,0,10"/>
-      <UniformGrid x:Name="ManualActions" Columns="2" Margin="-3,0" Visibility="Collapsed">
-       <Button x:Name="ApplyShape" Margin="3,0" Content="套用同方向" ToolTip="将选中的一个位置设为同一比例组的默认位置，保留已定位和手调的素材。"/>
-       <Button x:Name="ApplyAll" Margin="3,0" Content="套用全部" ToolTip="将选中的一个位置设为所有比例的默认位置，保留已定位和手调的素材。"/>
-      </UniformGrid>
+      <StackPanel x:Name="CaptionOptions" Visibility="Collapsed" Margin="0,8,0,4">
+       <Grid>
+        <TextBox x:Name="CaptionText" TextWrapping="Wrap" AcceptsReturn="True" TextAlignment="Center"
+                 HorizontalContentAlignment="Stretch" Height="60" Padding="4,3" Background="Black"
+                 VerticalScrollBarVisibility="Auto" BorderBrush="#394150" AutomationProperties.Name="底部小字内容"
+                 ToolTip="输入文字，按回车可分行。导出时根据画面宽度自动换行。"/>
+        <TextBlock x:Name="CaptionPlaceholder" IsHitTestVisible="False" HorizontalAlignment="Center"
+                   Style="{StaticResource Note}" Text="输入文字，按回车换行"/>
+       </Grid>
+       <DockPanel Margin="0,6,0,3" ToolTip="短边为 1080 像素时，底条至少高 48 像素。其他尺寸等比缩放，多行时自动增高。">
+        <TextBlock Foreground="{StaticResource Body}" Text="字号"/>
+        <TextBlock DockPanel.Dock="Right" x:Name="CaptionValue" Foreground="{StaticResource Mint}" MinWidth="43" TextAlignment="Right"/>
+        <Slider x:Name="CaptionSize" AutomationProperties.Name="底部小字字号" Minimum="12" Maximum="72" Value="36"
+                IsSnapToTickEnabled="True" TickFrequency="1" SmallChange="1" LargeChange="4" Cursor="Hand" Margin="12,0,6,0"/>
+       </DockPanel>
+       <DockPanel>
+        <TextBlock x:Name="CaptionCount" DockPanel.Dock="Right" Style="{StaticResource Note}"/>
+        <TextBlock Style="{StaticResource Note}" Text="整批通用  ·  新尾版不加小字"/>
+       </DockPanel>
+      </StackPanel>
       <Border Background="{StaticResource Line}" Height="1" Margin="0,7,0,7"/>
       <DockPanel Margin="0,0,0,7">
        <Button x:Name="PickTails" DockPanel.Dock="Right" Style="{StaticResource Link}" Content="从文件夹匹配"/>
        <TextBlock Style="{StaticResource Section}" Text="新尾版"/>
       </DockPanel>
       <StackPanel x:Name="TailSlots"/>
-      <TextBlock Style="{StaticResource Note}" Text="悬停预览尾版。尾版上不再加 Logo。" Margin="0,6,0,0"/>
+      <TextBlock Style="{StaticResource Note}" Text="悬停预览尾版。尾版保留原画面。" Margin="0,6,0,0"/>
       <Border Background="{StaticResource Line}" Height="1" Margin="0,11,0,9"/>
       <TextBlock Style="{StaticResource Section}" Text="旧尾版处理" Margin="0,0,0,12"/>
       <UniformGrid Columns="3" Margin="-2,0">

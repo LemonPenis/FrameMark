@@ -63,6 +63,9 @@ namespace FrameMark
         public double KeepSeconds;
         public LogoBox Box;
         public LogoBox[] Boxes;
+        public string Caption;
+        public int CaptionSize = 36;
+        public bool HasCaption { get { return !string.IsNullOrWhiteSpace(Caption); } }
         public string Output;
     }
 }
